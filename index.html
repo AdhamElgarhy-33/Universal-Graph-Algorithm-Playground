@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Project 16 - Universal Graph Algorithm Playground</title>
+  <style>
+    *{box-sizing:border-box} body{margin:0;font-family:Arial,Helvetica,sans-serif;background:#eef2f7;color:#172033} header{background:#13294b;color:white;padding:14px 20px} header h1{margin:0;font-size:24px} header p{margin:6px 0 0;color:#d7e3ff}.app{display:grid;grid-template-columns:280px 1fr 340px;gap:12px;padding:12px}.panel{background:white;border-radius:14px;padding:14px;box-shadow:0 2px 12px rgba(0,0,0,.08)}label{display:block;font-weight:700;margin-top:10px;font-size:14px}select,input,button,textarea{width:100%;padding:9px;border:1px solid #ccd5e1;border-radius:8px;margin-top:6px}button{background:#13294b;color:white;cursor:pointer;font-weight:700}button.secondary{background:#eef2f7;color:#13294b}button.danger{background:#b3261e}.row{display:grid;grid-template-columns:1fr 1fr;gap:8px}#canvasWrap{position:relative}.hint{font-size:13px;line-height:1.35;color:#475569;background:#f8fafc;padding:8px;border-radius:8px}canvas{width:100%;height:680px;background:white;border-radius:14px;box-shadow:0 2px 12px rgba(0,0,0,.08);cursor:crosshair}.stat{background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:8px;margin:8px 0;font-size:13px}.log,.ds,.paths{height:145px;overflow:auto;background:#0f172a;color:#e2e8f0;border-radius:10px;padding:10px;font-family:Consolas,monospace;font-size:12px;white-space:pre-wrap}.paths{height:180px;background:#f8fafc;color:#172033}.badge{display:inline-block;padding:2px 8px;border-radius:999px;background:#dbeafe;color:#1e3a8a;font-size:12px;margin:2px}.small{font-size:12px;color:#64748b}.compare{font-size:13px}.compare table{width:100%;border-collapse:collapse}.compare th,.compare td{border:1px solid #e2e8f0;padding:6px;text-align:left}.compare th{background:#f8fafc}@media(max-width:1050px){.app{grid-template-columns:1fr}canvas{height:520px}}
+  </style>
+</head>
+<body>
+<header>
+  <h1>Universal Graph Algorithm Playground</h1>
+  <p>Build a weighted graph, then animate Prim, Kruskal, Dijkstra and Brute Force path search step by step.</p>
+</header>
+<div class="app">
+  <section class="panel">
+    <h2>Controls</h2>
+    <div class="hint">Click empty space to add a node. Drag one node to another to add an edge. Double click an edge weight to edit it. Right click a node or edge to delete it.</div>
+    <label>Algorithm</label>
+    <select id="algorithm">
+      <option value="dijkstra">Dijkstra Shortest Path</option>
+      <option value="prim">Prim Minimum Spanning Tree</option>
+      <option value="kruskal">Kruskal Minimum Spanning Tree</option>
+      <option value="bruteforce">Brute Force Path Finder</option>
+    </select>
+    <div class="row">
+      <div><label>Source</label><select id="source"></select></div>
+      <div><label>Target</label><select id="target"></select></div>
+    </div>
+    <div class="row">
+      <button id="prepare">Prepare</button>
+      <button id="step">Step</button>
+    </div>
+    <div class="row">
+      <button id="run">Run All</button>
+      <button class="secondary" id="resetAlgo">Reset View</button>
+    </div>
+    <label>Graph Tools</label>
+    <button class="secondary" id="sample">Load Sample Graph</button>
+    <button class="secondary" id="clear">Clear Graph</button>
+    <button class="secondary" id="exportGraph">Export Graph JSON</button>
+    <button class="secondary" id="exportLog">Export Step Log</button>
+    <label>Import Graph JSON</label>
+    <textarea id="importBox" rows="4" placeholder='Paste exported JSON here'></textarea>
+    <button class="secondary" id="importGraph">Import</button>
+  </section>
+
+  <section id="canvasWrap">
+    <canvas id="graph" width="1000" height="680"></canvas>
+  </section>
+
+  <section class="panel">
+    <h2>Algorithm Panel</h2>
+    <div id="summary" class="stat">No algorithm prepared yet.</div>
+    <h3>Current Data Structure</h3>
+    <div id="ds" class="ds">-</div>
+    <h3>Step Log</h3>
+    <div id="log" class="log"></div>
+    <h3>Path Enumeration</h3>
+    <div id="paths" class="paths">Brute force paths will appear here.</div>
+    <h3>Prim vs Kruskal Comparison</h3>
+    <button class="secondary" id="compareBtn">Compare MST Algorithms</button>
+    <div id="compare" class="compare"></div>
+  </section>
+</div>
+<script>
+const canvas=document.getElementById('graph'),ctx=canvas.getContext('2d');
+let nodes=[],edges=[],nextId=0,dragStart=null,draggingNode=null,offset={x:0,y:0};
+let algoSteps=[],stepIndex=-1,high={nodes:new Set(),edges:new Set(),path:[],rejected:new Set()},stepLog=[];
+const colors=['#2563eb','#16a34a','#dc2626','#9333ea','#ea580c','#0891b2','#be123c','#4f46e5'];
+function nodeName(i){return String.fromCharCode(65+i)}
+function addNode(x,y){nodes.push({id:nextId++,label:nodeName(nodes.length),x,y,status:'white',dist:Infinity,prev:null});updateSelects();draw()}
+function addEdge(a,b,w){if(a===b||edges.some(e=>(e.a===a&&e.b===b)||(e.a===b&&e.b===a)))return;edges.push({id:crypto.randomUUID(),a,b,w});draw()}
+function getMouse(e){const r=canvas.getBoundingClientRect();return{x:(e.clientX-r.left)*canvas.width/r.width,y:(e.clientY-r.top)*canvas.height/r.height}}
+function hitNode(p){return nodes.find(n=>Math.hypot(n.x-p.x,n.y-p.y)<=22)}
+function distToSeg(p,a,b){const l2=(b.x-a.x)**2+(b.y-a.y)**2;if(!l2)return Math.hypot(p.x-a.x,p.y-a.y);let t=((p.x-a.x)*(b.x-a.x)+(p.y-a.y)*(b.y-a.y))/l2;t=Math.max(0,Math.min(1,t));return Math.hypot(p.x-(a.x+t*(b.x-a.x)),p.y-(a.y+t*(b.y-a.y)))}
+function hitEdge(p){return edges.find(e=>distToSeg(p,nodes.find(n=>n.id===e.a),nodes.find(n=>n.id===e.b))<9)}
+canvas.addEventListener('mousedown',e=>{const p=getMouse(e),n=hitNode(p);if(n){dragStart=n;draggingNode=n;offset={x:p.x-n.x,y:p.y-n.y}}});
+canvas.addEventListener('mousemove',e=>{if(draggingNode){const p=getMouse(e);draggingNode.x=p.x-offset.x;draggingNode.y=p.y-offset.y;draw()}});
+canvas.addEventListener('mouseup',e=>{const p=getMouse(e),n=hitNode(p);if(dragStart&&n&&n.id!==dragStart.id){const w=prompt('Edge weight:',Math.floor(1+Math.random()*9));if(w!==null)addEdge(dragStart.id,n.id,Number(w)||1)}else if(!dragStart&&!n){addNode(p.x,p.y)}dragStart=null;draggingNode=null});
+canvas.addEventListener('dblclick',e=>{const ed=hitEdge(getMouse(e));if(ed){const w=prompt('New edge weight:',ed.w);if(w!==null){ed.w=Number(w)||ed.w;draw()}}});
+canvas.addEventListener('contextmenu',e=>{e.preventDefault();const p=getMouse(e),n=hitNode(p),ed=hitEdge(p);if(n){nodes=nodes.filter(x=>x.id!==n.id);edges=edges.filter(e=>e.a!==n.id&&e.b!==n.id);updateSelects()}else if(ed){edges=edges.filter(e=>e.id!==ed.id)}draw()});
+function updateSelects(){for(const id of ['source','target']){const s=document.getElementById(id);s.innerHTML='';nodes.forEach(n=>{const o=document.createElement('option');o.value=n.id;o.textContent=n.label;s.appendChild(o)})}if(nodes[1])document.getElementById('target').value=nodes[1].id}
+function adj(){const m=new Map(nodes.map(n=>[n.id,[]]));edges.forEach(e=>{m.get(e.a).push({to:e.b,w:e.w,eid:e.id});m.get(e.b).push({to:e.a,w:e.w,eid:e.id})});return m}
+function draw(){ctx.clearRect(0,0,canvas.width,canvas.height);edges.forEach(e=>{const a=nodes.find(n=>n.id===e.a),b=nodes.find(n=>n.id===e.b);ctx.lineWidth=high.edges.has(e.id)?6:high.rejected.has(e.id)?4:2;ctx.strokeStyle=high.edges.has(e.id)?'#16a34a':high.rejected.has(e.id)?'#dc2626':'#94a3b8';ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();const mx=(a.x+b.x)/2,my=(a.y+b.y)/2;ctx.fillStyle='white';ctx.fillRect(mx-14,my-13,28,22);ctx.fillStyle='#111827';ctx.font='14px Arial';ctx.textAlign='center';ctx.fillText(e.w,mx,my+5)});nodes.forEach(n=>{let fill=n.status==='green'?'#bbf7d0':n.status==='yellow'?'#fde68a':high.nodes.has(n.id)?'#bfdbfe':'white';ctx.beginPath();ctx.arc(n.x,n.y,22,0,Math.PI*2);ctx.fillStyle=fill;ctx.fill();ctx.lineWidth=3;ctx.strokeStyle='#13294b';ctx.stroke();ctx.fillStyle='#111827';ctx.font='bold 15px Arial';ctx.fillText(n.label,n.x,n.y+5);if(n.dist<Infinity){ctx.font='12px Arial';ctx.fillText('d='+n.dist,n.x,n.y+38)}})}
+function log(msg){stepLog.push(msg);document.getElementById('log').textContent=stepLog.join('\n');document.getElementById('log').scrollTop=99999}
+function setDS(x){document.getElementById('ds').textContent=x}
+function resetStatus(){nodes.forEach(n=>{n.status='white';n.dist=Infinity;n.prev=null});high={nodes:new Set(),edges:new Set(),path:[],rejected:new Set()};draw()}
+function prepare(){resetStatus();algoSteps=[];stepIndex=-1;stepLog=[];document.getElementById('log').textContent='';document.getElementById('paths').textContent='';const alg=document.getElementById('algorithm').value;if(nodes.length===0)return alert('Add nodes first.');if(alg==='dijkstra')buildDijkstra();if(alg==='prim')buildPrim();if(alg==='kruskal')buildKruskal();if(alg==='bruteforce')buildBrute();document.getElementById('summary').innerHTML=`<b>${alg}</b> prepared with <span class="badge">${algoSteps.length} steps</span>`;setDS('Press Step to begin.');draw()}
+function step(){if(stepIndex+1>=algoSteps.length){log('Algorithm finished.');return}stepIndex++;algoSteps[stepIndex]();draw()}
+function runAll(){let guard=0;while(stepIndex+1<algoSteps.length&&guard++<10000)step()}
+function buildDijkstra(){const source=Number(document.getElementById('source').value),A=adj(),dist=new Map(nodes.map(n=>[n.id,Infinity])),prev=new Map();let pq=[[0,source]],done=new Set();dist.set(source,0);algoSteps.push(()=>{nodes.find(n=>n.id===source).status='yellow';setDS('Priority Queue: '+JSON.stringify(pq));log('Start Dijkstra from '+nodes.find(n=>n.id===source).label)});while(pq.length){pq.sort((a,b)=>a[0]-b[0]);const [d,u]=pq.shift();if(done.has(u))continue;done.add(u);algoSteps.push(()=>{const n=nodes.find(x=>x.id===u);n.status='green';n.dist=d;high.nodes.add(u);setDS('Finalized: '+[...done].map(id=>nodes.find(n=>n.id===id).label).join(', ')+'\nPriority Queue: '+JSON.stringify(pq.map(x=>[nodes.find(n=>n.id===x[1]).label,x[0]])));log('Finalize node '+nodes.find(n=>n.id===u).label+' with shortest distance '+d)});for(const v of A.get(u)){if(done.has(v.to))continue;const nd=d+v.w;if(nd<dist.get(v.to)){dist.set(v.to,nd);prev.set(v.to,{from:u,eid:v.eid});pq.push([nd,v.to]);algoSteps.push(()=>{const n=nodes.find(x=>x.id===v.to);n.status='yellow';n.dist=nd;n.prev=u;high.edges.add(v.eid);setDS('Relaxed edge. PQ: '+JSON.stringify(pq.map(x=>[nodes.find(n=>n.id===x[1]).label,x[0]])));log(`Relax edge ${nodes.find(n=>n.id===u).label} → ${nodes.find(n=>n.id===v.to).label}. New distance = ${nd}`)})}}}const target=Number(document.getElementById('target').value);algoSteps.push(()=>{high.edges.clear();let cur=target,path=[];while(prev.has(cur)){const p=prev.get(cur);path.push(p.eid);cur=p.from}path.forEach(id=>high.edges.add(id));setDS('Predecessors: '+JSON.stringify(Object.fromEntries([...prev].map(([k,v])=>[nodes.find(n=>n.id===k).label,nodes.find(n=>n.id===v.from).label]))));log('Shortest path to target is highlighted.')})}
+function buildPrim(){const root=Number(document.getElementById('source').value),A=adj();let tree=new Set([root]),heap=[],total=0;A.get(root).forEach(x=>heap.push({from:root,...x}));algoSteps.push(()=>{high.nodes.add(root);setDS('Min-heap: '+heap.map(h=>`${nodes.find(n=>n.id===h.from).label}-${nodes.find(n=>n.id===h.to).label}:${h.w}`).join(', '));log('Start Prim from '+nodes.find(n=>n.id===root).label)});while(tree.size<nodes.length&&heap.length){heap.sort((a,b)=>a.w-b.w);const e=heap.shift();if(tree.has(e.to)){algoSteps.push(()=>{high.rejected.add(e.eid);setDS('Rejected edge because it returns to the tree.');log('Reject cycle edge in Prim.')});continue}tree.add(e.to);total+=e.w;algoSteps.push(()=>{high.edges.add(e.eid);high.nodes.add(e.to);setDS('In tree: '+[...tree].map(id=>nodes.find(n=>n.id===id).label).join(', ')+'\nHeap: '+heap.map(h=>`${nodes.find(n=>n.id===h.from).label}-${nodes.find(n=>n.id===h.to).label}:${h.w}`).join(', '));log(`Add edge to ${nodes.find(n=>n.id===e.to).label}. MST total = ${total}`)});A.get(e.to).forEach(x=>{if(!tree.has(x.to))heap.push({from:e.to,...x})})}algoSteps.push(()=>{setDS('Final MST weight = '+total);log('Prim finished. Final MST weight = '+total)})}
+function buildKruskal(){let parent=Object.fromEntries(nodes.map(n=>[n.id,n.id]));function find(x){while(parent[x]!==x){parent[x]=parent[parent[x]];x=parent[x]}return x}function union(a,b){a=find(a);b=find(b);if(a===b)return false;parent[b]=a;return true}let sorted=[...edges].sort((a,b)=>a.w-b.w),total=0,count=0;algoSteps.push(()=>{setDS('Sorted edges: '+sorted.map(e=>`${nodes.find(n=>n.id===e.a).label}-${nodes.find(n=>n.id===e.b).label}:${e.w}`).join(', '));log('Start Kruskal with all edges sorted by weight.')});for(const e of sorted){const ok=union(e.a,e.b);if(ok){total+=e.w;count++;algoSteps.push(()=>{high.edges.add(e.id);setDS('Union-Find parents: '+JSON.stringify(parent));log(`Add edge ${nodes.find(n=>n.id===e.a).label}-${nodes.find(n=>n.id===e.b).label}. MST total = ${total}`)})}else{algoSteps.push(()=>{high.rejected.add(e.id);setDS('Union-Find parents: '+JSON.stringify(parent));log(`Reject edge ${nodes.find(n=>n.id===e.a).label}-${nodes.find(n=>n.id===e.b).label}: cycle detected.`)})}if(count===nodes.length-1)break}algoSteps.push(()=>{setDS('Final MST weight = '+total);log('Kruskal finished. Final MST weight = '+total)})}
+function buildBrute(){const s=Number(document.getElementById('source').value),t=Number(document.getElementById('target').value),A=adj();let paths=[],best=null;function dfs(u,seen,path,w){if(u===t){paths.push({path:[...path],w});if(!best||w<best.w)best={path:[...path],w};return}for(const e of A.get(u)){if(!seen.has(e.to)){seen.add(e.to);path.push({node:e.to,eid:e.eid});dfs(e.to,seen,path,w+e.w);path.pop();seen.delete(e.to)}}}dfs(s,new Set([s]),[{node:s,eid:null}],0);paths.forEach((p,i)=>algoSteps.push(()=>{high.edges.clear();p.path.filter(x=>x.eid).forEach(x=>high.edges.add(x.eid));const text=p.path.map(x=>nodes.find(n=>n.id===x.node).label).join(' → ')+` = ${p.w}`;document.getElementById('paths').textContent+=text+'\n';setDS(`Path ${i+1}/${paths.length}. Total paths found: ${paths.length}`);log('Brute force discovered path: '+text)}));algoSteps.push(()=>{high.edges.clear();if(best)best.path.filter(x=>x.eid).forEach(x=>high.edges.add(x.eid));setDS(best?'Minimum path weight = '+best.w:'No path found');log(best?'Best brute force path highlighted.':'No path exists.')})}
+function mstWeight(method){let oldSteps=algoSteps, oldLog=stepLog;resetStatus();algoSteps=[];stepIndex=-1;stepLog=[];document.getElementById('algorithm').value=method;method==='prim'?buildPrim():buildKruskal();runAll();const m=(document.getElementById('ds').textContent.match(/Final MST weight = (\d+)/)||[])[1];algoSteps=oldSteps;stepLog=oldLog;return m||'n/a'}
+document.getElementById('prepare').onclick=prepare;document.getElementById('step').onclick=step;document.getElementById('run').onclick=runAll;document.getElementById('resetAlgo').onclick=()=>{resetStatus();setDS('-')};document.getElementById('clear').onclick=()=>{nodes=[];edges=[];nextId=0;updateSelects();resetStatus()};
+document.getElementById('sample').onclick=()=>{nodes=[];edges=[];nextId=0;[['A',150,120],['B',380,90],['C',620,150],['D',250,340],['E',520,370],['F',780,300]].forEach(x=>addNode(x[1],x[2]));[[0,1,4],[0,3,2],[1,2,6],[1,3,5],[1,4,3],[2,4,1],[2,5,7],[3,4,8],[4,5,2]].forEach(e=>addEdge(nodes[e[0]].id,nodes[e[1]].id,e[2]));resetStatus()};
+document.getElementById('exportGraph').onclick=()=>download('graph.json',JSON.stringify({nodes,edges},null,2));document.getElementById('exportLog').onclick=()=>download('step-log.txt',stepLog.join('\n'));
+document.getElementById('importGraph').onclick=()=>{try{const o=JSON.parse(document.getElementById('importBox').value);nodes=o.nodes;edges=o.edges;nextId=Math.max(-1,...nodes.map(n=>n.id))+1;updateSelects();resetStatus()}catch(e){alert('Invalid JSON')}};
+document.getElementById('compareBtn').onclick=()=>{const p=mstWeight('prim'),k=mstWeight('kruskal');document.getElementById('compare').innerHTML=`<table><tr><th>Algorithm</th><th>MST Weight</th><th>Purpose</th></tr><tr><td>Prim</td><td>${p}</td><td>Grows tree from selected root using cheapest boundary edge.</td></tr><tr><td>Kruskal</td><td>${k}</td><td>Sorts all edges and uses Union-Find to avoid cycles.</td></tr></table>`;resetStatus()};
+function download(name,text){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/plain'}));a.download=name;a.click()}
+document.getElementById('sample').click();
+</script>
+</body>
+</html>
